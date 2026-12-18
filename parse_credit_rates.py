@@ -24,36 +24,41 @@ def number(text: str) -> float | int:
     return int(value) if value.is_integer() else value
 
 
+def _table_cells(line: str) -> list[str]:
+    return [
+        cell.strip().strip("*")
+        for cell in line.strip().removeprefix("|").removesuffix("|").split("|")
+    ]
+
+
 def parse_credit_rates(markdown: str) -> list[dict[str, float | int | str]]:
     """Extract the Work and Codex token-credit table from Markdown."""
+    required_columns = ("model", "input tokens", "cached input tokens", "output tokens")
     lines = markdown.splitlines()
-    start = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if line.lstrip().startswith("|")
-            and "model" in line.casefold()
-            and "input tokens" in line.casefold()
-            and "cached input tokens" in line.casefold()
-            and "output tokens" in line.casefold()
-        ),
-        None,
-    )
-    if start is None:
+    for start, line in enumerate(lines):
+        if not line.lstrip().startswith("|"):
+            continue
+        headers = [cell.partition("(")[0].strip().casefold() for cell in _table_cells(line)]
+        if all(column in headers for column in required_columns):
+            break
+    else:
         raise ValueError(
-            "Could not find a four-column token-credit rate table. "
-            "Expected input, cached-input, and output token columns."
+            "Could not find a token-credit rate table with model, input, "
+            "cached-input, and output columns."
         )
 
+    rate_columns = [headers.index(column) for column in required_columns]
     rates = []
     for line in lines[start + 2 :]:
         if not line.lstrip().startswith("|"):
             break
 
-        model, input_value, cached_input, output = (
-            cell.strip().strip("*")
-            for cell in line.strip().strip("|").split("|")
-        )
+        cells = _table_cells(line)
+        if len(cells) != len(headers):
+            raise ValueError(
+                f"Expected {len(headers)} cells in a token-credit rate row, got {len(cells)}."
+            )
+        model, input_value, cached_input, output = (cells[index] for index in rate_columns)
         try:
             rates.append(
                 {
